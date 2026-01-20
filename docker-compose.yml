@@ -1,0 +1,64 @@
+version: '3.8'
+
+services:
+  # Step 1: Generate synthetic data
+  data-generator:
+    build: ./data-generator
+    container_name: ml-data-generator
+    volumes:
+      - shared-data:/app/data
+    networks:
+      - ml-network
+
+  # Step 2: Run ML experiments
+  ml-pipeline:
+    build: ./ml-pipeline
+    container_name: ml-pipeline
+    volumes:
+      - shared-data:/app/data
+      - ./ml-pipeline/results:/app/results
+    depends_on:
+      data-generator:
+        condition: service_completed_successfully
+    networks:
+      - ml-network
+
+  # Step 3: API server
+  api:
+    build: ./api
+    container_name: ml-api
+    ports:
+      - "8000:8000"
+    volumes:
+      - shared-data:/app/data:ro
+      - ./ml-pipeline/results:/app/results:ro
+    depends_on:
+      data-generator:
+        condition: service_completed_successfully
+    networks:
+      - ml-network
+    restart: unless-stopped
+
+  # Step 4: Dashboard
+  dashboard:
+    build: ./dashboard
+    container_name: ml-dashboard
+    ports:
+      - "3000:3000"
+    environment:
+      - NEXT_PUBLIC_API_URL=http://ml-api:8000
+    depends_on:
+      - api
+    networks:
+      - ml-network
+    restart: unless-stopped
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+volumes:
+  shared-data:
+    driver: local
+
+networks:
+  ml-network:
+    driver: bridge
